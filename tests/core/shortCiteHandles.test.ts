@@ -8,10 +8,12 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CITATION_NODE, DATABASE_FILE } from "../../src/core";
+import { isEditDistanceOne } from "../../src/core/agents/citations";
 import {
   findInlineQuoteTags,
   parseSentenceHandle,
   rewriteInlineQuoteTags,
+  SHORT_SENTENCE_REF_GLOBAL,
 } from "../../src/core/agents/inlineCitations";
 import {
   citeSpansOf,
@@ -728,18 +730,16 @@ describe("short Citation handles (#4065)", () => {
       const goodTag = good[1] ?? "";
       const pNum = Number(good[2] ?? "0");
       const sNum = Number(good[3] ?? "0");
-      const goodCheck = good[4] ?? "";
       expect(goodTag).toMatch(/^\[:\d+\.\d+[a-z]{2}\]$/);
 
-      // Two letters off and not a swap: one letter off gets "Did you mean" advice instead.
-      const badCheck =
-        SHORT_CITE_BIGRAMS.find(
-          (bg) =>
-            bg[0] !== goodCheck[0] &&
-            bg[1] !== goodCheck[1] &&
-            !(bg[0] === goodCheck[1] && bg[1] === goodCheck[0]),
-        ) ?? "zz";
-      const wrongCheckTag = shortSentenceTag(pNum, sNum, badCheck);
+      // A wrong check can still be one edit away from another sentence's handle (#4159).
+      const handles = read.passages.flatMap(
+        ({ text }) => text.match(SHORT_SENTENCE_REF_GLOBAL) ?? [],
+      );
+      const wrongCheckTag = SHORT_CITE_BIGRAMS.map((check) =>
+        shortSentenceTag(pNum, sNum, check),
+      ).find((tag) => handles.every((handle) => tag !== handle && !isEditDistanceOne(tag, handle)));
+      if (!wrongCheckTag) throw new Error("No check bigram is far enough from every handle.");
       const truncatedTag = `[:${pNum}.${sNum}]`;
 
       const created = structured<{

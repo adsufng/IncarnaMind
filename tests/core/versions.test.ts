@@ -103,11 +103,19 @@ async function citeThenChange(fileName = "Tides.pdf") {
   if (!document) throw new Error("Nothing was added.");
 
   const answerId = await askNew(core, client, mind.id, "When are spring tides?");
-  await expect.poll(() => citationsIn(client, answerId).length).toBe(1);
-  // The file changes before the Answer finishes, so the check runs once version 2 is current.
-  await changeFile(core, document.id, document.path, V2);
   const ended = answerEnded(core, answerId);
-  release();
+  try {
+    let citations = citationsIn(client, answerId);
+    while (citations.length === 0) {
+      await new Promise<void>((resolve) => client.doc.once("update", () => resolve()));
+      citations = citationsIn(client, answerId);
+    }
+    expect(citations).toHaveLength(1);
+    // The file changes before the Answer finishes, so the check runs once version 2 is current.
+    await changeFile(core, document.id, document.path, V2);
+  } finally {
+    release();
+  }
   expect((await ended).event).toBe("finished");
   return { ...setup, document, answerId };
 }
